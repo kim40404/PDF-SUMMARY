@@ -44,9 +44,17 @@ pip install -r requirements.txt
 ```
 
 ## 💻 How to Use
-You can run the script directly in your terminal by pointing it to the PDF file you want to summarize:
+**Step 1: Place Your PDF File**
+You can place the PDF file you want to summarize directly inside this project folder (`pdf-summarizer`), or anywhere on your computer as long as you know the full path.
+
+**Step 2: Run the Script**
+Run the script directly in your terminal by pointing it to your PDF file:
 
 ```bash
+# If the PDF is in the same folder:
+python summarize.py --pdf "your_book_name.pdf" --chunk-size 15 --model "llama3.1"
+
+# If the PDF is in another folder (use full path):
 python summarize.py --pdf "C:\path\to\your\document.pdf" --chunk-size 15 --model "llama3.1"
 ```
 *(You can adjust `--chunk-size` depending on your PC's RAM/VRAM capacity. 15 pages is the safe default for an 8B model).*
