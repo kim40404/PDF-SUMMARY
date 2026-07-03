@@ -11,7 +11,7 @@ from tqdm import tqdm
 def setup_argparse():
     parser = argparse.ArgumentParser(description="Summarize a large PDF book locally using Ollama.")
     parser.add_argument("--pdf", type=str, help="Path to the PDF file.")
-    parser.add_argument("--chunk-size", type=int, default=15, help="Number of pages per chunk.")
+    parser.add_argument("--chunk-size", type=int, default=5, help="Number of pages per chunk.")
     parser.add_argument("--model", type=str, default="llama3.1", help="Ollama model to use.")
     return parser.parse_args()
 
@@ -82,17 +82,20 @@ def call_ollama_with_retry(system_prompt, user_prompt, model):
                 raise
 
 def summarize_chunk(chunk_header, chunk_text, model):
-    system_prompt = """You are a meticulous AI engineering writer. Your job is to output PERFECT, valid Markdown that is highly structured, visually immaculate, and very neat.
+    system_prompt = """You are a meticulous analyst and educator. Your job is to output PERFECT, valid Markdown that is highly structured, visually immaculate, very neat, and EXTREMELY DETAILED.
 You MUST strictly follow the fill-in-the-blank template provided by the user. Do not deviate from the structure or change the headers.
 Ensure all tables are perfectly formatted Markdown tables.
 Ensure all Mermaid diagrams use the ```mermaid tag and contain valid syntax (e.g., graph TD)."""
     
-    user_prompt = f"""Analyze the following section of the provided document.
+    user_prompt = f"""Analyze the following section of the provided document thoroughly. DO NOT generalize. Be extremely specific, citing examples, rules, and page details where possible.
 
 Your output MUST be structured EXACTLY like this template. Do not add conversational text outside of this template.
 
-### 📖 Core Concepts
-[Write 2-3 clear, well-spaced paragraphs explaining the main ideas in a professional tone. Use **bold text** for key terms.]
+### 📖 Detailed Breakdown (Page-by-Page)
+[Write an extensive, detailed breakdown of the concepts discussed in this chunk. Break it down chronologically or by sub-topic. Use bullet points or bold text to highlight specific rules, theories, or arguments mentioned in the text. Do not just skim; extract the meat of the content.]
+
+### 🎯 Actionable Outputs & Expected Results
+[Extract what the reader is supposed to DO with this information. What is the practical application? What is the expected outcome or impact of applying these rules/concepts? Provide actionable steps.]
 
 ### 🏗️ Architecture & Workflows
 [If the text discusses a process, system, or flow, you MUST create a valid Mermaid flowchart. 
@@ -107,20 +110,14 @@ graph TD
 ```
 If there is genuinely no process or architecture, simply write: *No specific workflow in this section.*]
 
-### 📊 Technical Tools & Parameters
-[If the text compares tools, algorithms, or concepts, you MUST create a clean, aligned Markdown table. Example format:
-| Concept/Tool | Description | Key Feature |
-|--------------|-------------|-------------|
-| Example A    | Details     | Feature     |
-If no comparisons exist, write: *No technical comparisons in this section.*]
+### 📊 Technical Data & Rules
+[Create a clean, aligned Markdown table to summarize strict rules, grammar structures, tool comparisons, or parameters discussed. Example format:
+| Rule / Concept | Description | Example / Key Feature |
+|----------------|-------------|-----------------------|
+If no structured data exists, write: *No technical comparisons in this section.*]
 
-### 💻 Code Patterns
-[If code is mentioned, extract it using standard ```python or ```bash code blocks and explain it briefly. If no code exists, write: *No code snippets in this section.*]
-
-### 💡 Key Insights
-- [Bullet point 1 detailing a highly valuable insight]
-- [Bullet point 2]
-- [Bullet point 3]
+### 💻 Examples & Snippets
+[Extract the most impactful examples, sentences, or code snippets provided in the text. Use standard markdown quotes or code blocks and explain them briefly. If no examples exist, write: *No specific examples in this section.*]
 
 Chunk Context: {chunk_header}
 
@@ -153,6 +150,132 @@ Format your output exactly like this template:
 - **[Takeaway 5 Theme]**: [Detailed explanation]
 """
     return call_ollama_with_retry(system_prompt, user_prompt, model)
+
+def generate_html_summary(md_content, file_name, output_html_path):
+    import re
+    # Strip out the YAML frontmatter for the HTML parsing
+    md_content_clean = re.sub(r'---[\s\S]*?---', '', md_content, count=1).strip()
+    
+    html_template = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Visual Summary: TITLE_PLACEHOLDER</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<style>
+  :root {
+    --bg: #0e0e12; --surface: #16161e; --surface2: #1e1e2e; --border: #2a2a3d;
+    --accent: #7c6af5; --accent2: #a78bfa; --text: #cdd6f4; --muted: #7f849c;
+    --heading: #cba6f7; --green: #a6e3a1; --yellow: #f9e2af; --red: #f38ba8; --blue: #89b4fa; --teal: #94e2d5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 15px; line-height: 1.7; display: flex; min-height: 100vh; }
+  #sidebar { width: 240px; min-width: 240px; background: var(--surface); border-right: 1px solid var(--border); position: fixed; top: 0; left: 0; height: 100vh; overflow-y: auto; padding: 20px 0; z-index: 100; }
+  #sidebar h3 { color: var(--accent2); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; padding: 0 20px 10px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+  #sidebar ul { list-style: none; }
+  #sidebar li a { display: block; padding: 6px 20px; color: var(--muted); text-decoration: none; font-size: 12.5px; transition: all 0.15s; border-left: 2px solid transparent; }
+  #sidebar li a:hover { color: var(--text); background: var(--surface2); border-left-color: var(--accent); }
+  #sidebar li a.active { color: var(--accent2); border-left-color: var(--accent); background: rgba(124,106,245,0.08); }
+  #main { margin-left: 240px; flex: 1; padding: 40px 56px 80px; max-width: 980px; }
+  h1 { color: var(--heading); font-size: 2rem; font-weight: 700; margin-bottom: 20px; line-height: 1.3; }
+  h2 { color: var(--accent2); font-size: 1.3rem; font-weight: 700; margin: 48px 0 16px; padding-bottom: 8px; border-bottom: 1px solid var(--border); scroll-margin-top: 24px; }
+  h3 { color: var(--blue); font-size: 1.05rem; font-weight: 600; margin: 28px 0 12px; }
+  p { margin-bottom: 14px; }
+  strong { color: var(--yellow); }
+  ul, ol { padding-left: 22px; margin-bottom: 14px; }
+  li { margin-bottom: 6px; }
+  #exec ul li { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; list-style: none; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 13.5px; }
+  th { background: var(--surface2); color: var(--accent2); font-weight: 600; padding: 9px 14px; text-align: left; border: 1px solid var(--border); }
+  td { padding: 8px 14px; border: 1px solid var(--border); color: var(--text); vertical-align: top; }
+  tr:nth-child(even) td { background: rgba(30,30,46,0.4); }
+  pre { margin: 16px 0 20px; border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; }
+  pre code { font-size: 13px; padding: 16px 18px !important; display: block; background: var(--surface) !important; }
+  .mermaid-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin: 16px 0 20px; overflow-x: auto; text-align: center; }
+  .section-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 28px 32px; margin-bottom: 32px; }
+  hr { border: none; border-top: 1px solid var(--border); margin: 32px 0; }
+  @media (max-width: 900px) { #sidebar { display: none; } #main { margin-left: 0; padding: 24px 20px; } }
+</style>
+</head>
+<body>
+
+<nav id="sidebar">
+  <h3>📖 Sections</h3>
+  <ul id="toc">
+    <li><a href="#exec">Executive Overview</a></li>
+  </ul>
+</nav>
+
+<main id="main">
+  <div id="rendered-content"></div>
+</main>
+
+<textarea id="raw-md" style="display:none;">
+__REPLACE_MD__
+</textarea>
+
+<script>
+const rawMd = document.getElementById('raw-md').value;
+const mdContent = rawMd;
+
+const parts = mdContent.split(/(?=## \\[Pages )/g);
+const execPart = parts[0];
+const chunks = parts.slice(1);
+
+let finalHtml = `<div id="exec">${marked.parse(execPart)}</div>`;
+chunks.forEach(chunk => {
+  finalHtml += `<div class="section-card">${marked.parse(chunk)}</div>`;
+});
+
+finalHtml = finalHtml.replace(/<pre><code class="language-mermaid">([\\s\\S]*?)<\\/code><\\/pre>/g, (match, p1) => {
+  const unescaped = p1.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return `<div class="mermaid-wrap"><div class="mermaid">${unescaped}</div></div>`;
+});
+
+document.getElementById('rendered-content').innerHTML = finalHtml;
+
+document.querySelectorAll('pre code').forEach(el => {
+  if (!el.parentElement.classList.contains('mermaid')) { hljs.highlightElement(el); }
+});
+
+const tocUl = document.getElementById('toc');
+document.querySelectorAll('.section-card h2').forEach(h2 => {
+  const text = h2.textContent.replace(/[\\[\\]]/g, '');
+  const id = text.toLowerCase().replace(/\\s+/g, '-');
+  h2.id = id;
+  const li = document.createElement('li');
+  li.innerHTML = `<a href="#${id}">${text}</a>`;
+  tocUl.appendChild(li);
+});
+
+mermaid.initialize({
+  startOnLoad: false, theme: 'base',
+  themeVariables: { darkMode: true, background: '#16161e', primaryColor: '#7c6af5', primaryBorderColor: '#a78bfa', lineColor: '#7f849c', textColor: '#cdd6f4' },
+  flowchart: { curve: 'basis', padding: 14 }
+});
+mermaid.run({ querySelector: '.mermaid' });
+
+const observer = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      document.querySelectorAll('#toc a').forEach(a => a.classList.remove('active'));
+      const link = document.querySelector(`#toc a[href="#${e.target.id}"]`);
+      if (link) link.classList.add('active');
+    }
+  });
+}, { threshold: 0.2, rootMargin: '-80px 0px -60% 0px' });
+document.querySelectorAll('#exec, .section-card h2').forEach(el => observer.observe(el));
+</script>
+</body>
+</html>
+"""
+    final_html = html_template.replace("TITLE_PLACEHOLDER", file_name).replace("__REPLACE_MD__", md_content_clean)
+    with open(output_html_path, "w", encoding="utf-8") as f:
+        f.write(final_html)
 
 def main():
     args = setup_argparse()
@@ -213,6 +336,11 @@ date_processed: {date_processed}
         f.write(final_markdown)
         
     print(f"\nSuccess! Final visually-structured summary saved to '{output_file}'")
+    
+    # Auto-generate Interactive HTML
+    output_html_file = output_dir / f"{file_name}_Summary.html"
+    generate_html_summary(final_markdown, file_name, output_html_file)
+    print(f"Success! Interactive HTML summary saved to '{output_html_file}'")
 
 if __name__ == "__main__":
     main()
